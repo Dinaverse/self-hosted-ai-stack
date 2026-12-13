@@ -440,3 +440,7 @@ curl -s http://localhost:5678/api/v1/executions
 ---
 
 *Sovereign AI. Local. Offline. Yours.*
+
+## License
+
+See [LICENSING.md](LICENSING.md) for exact file-level scope and exclusions.
