@@ -1,0 +1,66 @@
+name: Static validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate tracked source and configuration syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate syntax without executing project code
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import ast
+          import json
+          import subprocess
+          from pathlib import Path
+
+          raw = subprocess.run(
+              ["git", "ls-files", "-z"], check=True, capture_output=True
+          ).stdout
+          paths = [Path(p.decode()) for p in raw.split(b"\0") if p]
+          checked = 0
+
+          def run_check(command, path):
+              result = subprocess.run(command + [str(path)], text=True, capture_output=True)
+              if result.returncode:
+                  raise SystemExit(f"Syntax validation failed: {path}\n{result.stderr}")
+
+          for path in paths:
+              suffix = path.suffix.lower()
+              if suffix == ".py":
+                  ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+              elif suffix == ".json":
+                  with path.open(encoding="utf-8") as stream:
+                      json.load(stream)
+              elif suffix in (".yml", ".yaml"):
+                  run_check(["ruby", "-e", "require \"yaml\"; YAML.parse_file(ARGV.fetch(0))"], path)
+              elif suffix == ".sh":
+                  run_check(["bash", "-n"], path)
+              elif suffix == ".js":
+                  run_check(["node", "--check"], path)
+              else:
+                  continue
+              checked += 1
+              print(f"OK {path}")
+
+          if not checked:
+              raise SystemExit("No supported tracked source/configuration files found.")
+          print(f"Validated syntax for {checked} tracked files; no project scripts were executed.")
+          PYCODE
